@@ -53,7 +53,18 @@ public sealed class ChatHubBroadcaster : BackgroundService
         // El equipo ve todos los mensajes, internos incluidos.
         await _teamHub.Clients
             .Group(ChatHub.TeamGroup)
-            .SendAsync("messageAdded", message, cancellationToken);
+            .SendAsync("messageAdded", new
+            {
+                message.Id,
+                message.SenderType,
+                message.SenderUserId,
+                message.SenderName,
+                message.Body,
+                message.IsInternal,
+                message.HasAttachment,
+                message.SentAtUtc,
+                ConversationId = conversationId
+            }, cancellationToken);
 
         if (message.IsInternal)
         {
