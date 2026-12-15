@@ -57,7 +57,7 @@ public static class ServiceCollectionExtensions
         // ── Comercial ──
         services.AddScoped<ILeadService, LeadService>();
         services.AddScoped<IProposalService, ProposalService>();
-        services.AddScoped<IProposalPdfGenerator, QuestPdfProposalGenerator>();
+        services.AddHttpClient<IProposalPdfGenerator, QuestPdfProposalGenerator>();
 
         // ── Chat ──
         // Scoped a propósito: IChatService publica eventos (MessageAdded, EscalationChanged)

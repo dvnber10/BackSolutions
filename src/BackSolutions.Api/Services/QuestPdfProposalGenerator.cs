@@ -38,19 +38,27 @@ public sealed class QuestPdfProposalGenerator : IProposalPdfGenerator
 
     private static readonly string Accent = Colors.Indigo.Medium;
 
-    public Task<ProposalPdf> GenerateAsync(
+    private readonly HttpClient _httpClient;
+
+    public QuestPdfProposalGenerator(HttpClient httpClient)
+    {
+        _httpClient = httpClient;
+    }
+
+    public async Task<ProposalPdf> GenerateAsync(
         Proposal proposal,
         SiteSettings settings,
         CancellationToken cancellationToken = default)
     {
         try
         {
-            var document = BuildDocument(proposal, settings);
+            var logoBytes = await TryLoadLogoAsync(settings.LogoUrl, cancellationToken);
+            var document = BuildDocument(proposal, settings, logoBytes);
             var bytes = document.GeneratePdf();
 
             var fileName = $"propuesta-{proposal.Number}.pdf";
 
-            return Task.FromResult(new ProposalPdf(bytes, fileName, ProposalPdf.PdfContentType));
+            return new ProposalPdf(bytes, fileName, ProposalPdf.PdfContentType);
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
@@ -59,7 +67,44 @@ public sealed class QuestPdfProposalGenerator : IProposalPdfGenerator
         }
     }
 
-    private static IDocument BuildDocument(Proposal proposal, SiteSettings settings)
+    private async Task<byte[]?> TryLoadLogoAsync(string? logoUrl, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(logoUrl))
+        {
+            return null;
+        }
+
+        try
+        {
+            if (Uri.TryCreate(logoUrl, UriKind.Absolute, out var uri) &&
+                (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps))
+            {
+                using var response = await _httpClient.GetAsync(uri, cancellationToken);
+                if (!response.IsSuccessStatusCode)
+                {
+                    return null;
+                }
+
+                return await response.Content.ReadAsByteArrayAsync(cancellationToken);
+            }
+
+            // Ruta local (compatibilidad con logos en disco).
+            if (File.Exists(logoUrl))
+            {
+                return await File.ReadAllBytesAsync(logoUrl, cancellationToken);
+            }
+        }
+        catch (Exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            // Si el logo no se puede cargar (URL caída, timeout, formato inesperado),
+            // el PDF se genera igual con el nombre de la empresa como fallback.
+            return null;
+        }
+
+        return null;
+    }
+
+    private static IDocument BuildDocument(Proposal proposal, SiteSettings settings, byte[]? logoBytes)
     {
         var currency = string.IsNullOrWhiteSpace(proposal.Currency) ? "USD" : proposal.Currency;
         var company = string.IsNullOrWhiteSpace(settings.CompanyName) ? "BackSolutions" : settings.CompanyName;
@@ -89,9 +134,9 @@ public sealed class QuestPdfProposalGenerator : IProposalPdfGenerator
                         {
                             row.RelativeItem().Column(left =>
                             {
-                                if (!string.IsNullOrWhiteSpace(settings.LogoUrl))
+                                if (logoBytes is { Length: > 0 })
                                 {
-                                    left.Item().Height(38).Image(settings.LogoUrl);
+                                    left.Item().Height(38).Image(logoBytes);
                                 }
                                 else
                                 {
